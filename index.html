@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>더함F&C 매장관리</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Noto Sans KR', sans-serif; }
+    .nav-btn.active { background: rgba(255,255,255,0.15); }
+    @media print {
+      #sidebar, .no-print { display: none !important; }
+      #mainContent { margin-left: 0 !important; }
+    }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex">
+
+  <!-- Sidebar -->
+  <div class="w-60 bg-slate-800 text-white min-h-screen flex flex-col fixed top-0 left-0 z-10" id="sidebar">
+    <div class="p-5 border-b border-slate-700">
+      <div class="text-xs text-slate-400 mb-1">더함F&C</div>
+      <div class="font-bold text-lg leading-tight" id="storeNameDisplay">매장명 설정 필요</div>
+    </div>
+    <nav class="flex-1 p-3 space-y-1 text-sm">
+      <button data-page="dashboard" onclick="navigate('dashboard')" class="nav-btn w-full text-left px-4 py-2.5 rounded-lg hover:bg-slate-700 flex items-center gap-3">📊 대시보드</button>
+      <button data-page="employees" onclick="navigate('employees')" class="nav-btn w-full text-left px-4 py-2.5 rounded-lg hover:bg-slate-700 flex items-center gap-3">👥 직원 관리</button>
+      <button data-page="attendance" onclick="navigate('attendance')" class="nav-btn w-full text-left px-4 py-2.5 rounded-lg hover:bg-slate-700 flex items-center gap-3">📅 근태 관리</button>
+      <button data-page="payroll" onclick="navigate('payroll')" class="nav-btn w-full text-left px-4 py-2.5 rounded-lg hover:bg-slate-700 flex items-center gap-3">💰 급여 계산</button>
+      <button data-page="cost" onclick="navigate('cost')" class="nav-btn w-full text-left px-4 py-2.5 rounded-lg hover:bg-slate-700 flex items-center gap-3">🍖 원가 계산</button>
+    </nav>
+    <div class="p-3 border-t border-slate-700">
+      <button data-page="settings" onclick="navigate('settings')" class="nav-btn w-full text-left px-4 py-2.5 rounded-lg hover:bg-slate-700 flex items-center gap-3 text-sm">⚙️ 설정</button>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div class="ml-60 flex-1 p-8 min-h-screen" id="mainContent"></div>
+
+  <!-- Modal -->
+  <div id="modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-lg max-h-screen overflow-y-auto" id="modalContent"></div>
+  </div>
+
+<script>
+// ─── 데이터 ───────────────────────────────────────────────
+const DB = {
+  KEY: 'hamfnc_v1',
+  load() {
+    try { return JSON.parse(localStorage.getItem(this.KEY)) || this.empty(); } catch { return this.empty(); }
+  },
+  save(data) { localStorage.setItem(this.KEY, JSON.stringify(data)); },
+  empty() { return { storeName: '', employees: [], attendance: [], menuItems: [] }; }
+};
+
+let S = { data: DB.load(), page: 'dashboard', year: new Date().getFullYear(), month: new Date().getMonth() + 1 };
+
+function save() { DB.save(S.data); }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2); }
+function won(n) { return Math.round(n).toLocaleString() + '원'; }
+
+// ─── 라우팅 ───────────────────────────────────────────────
+function navigate(page) {
+  S.page = page;
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  render();
+}
+
+function render() {
+  const el = document.getElementById('storeNameDisplay');
+  if (S.data.storeName) el.textContent = S.data.storeName;
+
+  const main = document.getElementById('mainContent');
+  if (!S.data.storeName) { main.innerHTML = pageSetup(); return; }
+
+  const pages = { dashboard: pageDashboard, employees: pageEmployees, attendance: pageAttendance, payroll: pagePayroll, cost: pageCost, settings: pageSettings };
+  main.innerHTML = (pages[S.page] || pageDashboard)();
+}
+
+// ─── 초기 설정 ────────────────────────────────────────────
+function pageSetup() {
+  return `
+  <div class="min-h-screen flex items-center justify-center">
+    <div class="bg-white rounded-2xl shadow-lg p-10 w-full max-w-sm text-center">
+      <div class="text-5xl mb-4">🏪</div>
+      <h1 class="text-xl font-bold text-slate-800 mb-1">더함F&C 매장관리</h1>
+      <p class="text-slate-400 text-sm mb-8">매장명을 설정하면 시작됩니다</p>
+      <input id="setupName" type="text" placeholder="예: 우진정육상회 군산본점"
+        class="w-full border border-slate-300 rounded-xl px-4 py-3 text-center mb-4 focus:outline-none focus:border-blue-500"
+        onkeydown="if(event.key==='Enter') setupStore()">
+      <button onclick="setupStore()" class="w-full bg-blue-600 text-white rounded-xl py-3 font-medium hover:bg-blue-700">시작하기</button>
+    </div>
+  </div>`;
+}
+
+function setupStore() {
+  const name = document.getElementById('setupName').value.trim();
+  if (!name) { alert('매장명을 입력하세요'); return; }
+  S.data.storeName = name;
+  save(); render();
+}
+
+// ─── 대시보드 ─────────────────────────────────────────────
+function pageDashboard() {
+  const emps = S.data.employees.filter(e => e.active !== false);
+  const pay = calcPayroll(S.year, S.month);
+  const totalPay = pay.reduce((s, p) => s + p.netPay, 0);
+  const today = new Date().toISOString().split('T')[0];
+  const todayCount = S.data.attendance.filter(a => a.date === today).length;
+
+  return `
+  <div>
+    <div class="flex justify-between items-center mb-2">
+      <h2 class="text-2xl font-bold text-slate-800">대시보드</h2>
+      <span class="text-slate-400 text-sm">${S.year}년 ${S.month}월</span>
+    </div>
+    <p class="text-slate-500 text-sm mb-6">${S.data.storeName}</p>
+
+    <div class="grid grid-cols-3 gap-4 mb-8">
+      ${card('👥', emps.length + '명', '재직 직원')}
+      ${card('💰', won(totalPay), '이번 달 급여 (예상)')}
+      ${card('📅', todayCount + '건', '오늘 근태 입력')}
+    </div>
+
+    <div class="bg-white rounded-2xl shadow-sm overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-100 font-medium text-slate-700">직원별 이번 달 현황</div>
+      ${pay.length === 0
+        ? '<div class="px-6 py-10 text-center text-slate-400">직원을 먼저 등록해주세요</div>'
+        : `<table class="w-full text-sm">
+            <thead class="text-slate-400 text-xs bg-slate-50"><tr>
+              <th class="px-6 py-3 text-left">이름</th>
+              <th class="px-6 py-3 text-left">직책</th>
+              <th class="px-6 py-3 text-right">근무시간</th>
+              <th class="px-6 py-3 text-right">예상 급여</th>
+            </tr></thead>
+            <tbody>${pay.map(p => `
+              <tr class="border-t border-slate-50 hover:bg-slate-50">
+                <td class="px-6 py-3 font-medium">${p.name}</td>
+                <td class="px-6 py-3 text-slate-500">${p.position}</td>
+                <td class="px-6 py-3 text-right">${p.totalHours}h</td>
+                <td class="px-6 py-3 text-right font-medium text-blue-700">${won(p.netPay)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>`
+      }
+    </div>
+  </div>`;
+}
+
+function card(icon, value, label) {
+  return `<div class="bg-white rounded-2xl p-5 shadow-sm">
+    <div class="text-2xl mb-1">${icon}</div>
+    <div class="text-2xl font-bold text-slate-800">${value}</div>
+    <div class="text-slate-400 text-xs mt-1">${label}</div>
+  </div>`;
+}
+
+// ─── 직원 관리 ────────────────────────────────────────────
+function pageEmployees() {
+  const emps = S.data.employees.filter(e => e.active !== false);
+  return `
+  <div>
+    <div class="flex justify-between items-center mb-6">
+      <h2 class="text-2xl font-bold text-slate-800">직원 관리</h2>
+      <button onclick="modalAddEmployee()" class="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700">+ 직원 추가</button>
+    </div>
+    ${emps.length === 0
+      ? `<div class="bg-white rounded-2xl p-12 shadow-sm text-center text-slate-400">
+          <div class="text-4xl mb-3">👤</div><p>등록된 직원이 없습니다</p>
+          <button onclick="modalAddEmployee()" class="mt-3 text-blue-600 text-sm hover:underline">직원 추가하기</button>
+        </div>`
+      : `<div class="bg-white rounded-2xl shadow-sm overflow-hidden">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 text-xs text-slate-400"><tr>
+              <th class="px-5 py-3 text-left">이름</th>
+              <th class="px-5 py-3 text-left">직책</th>
+              <th class="px-5 py-3 text-left">구분</th>
+              <th class="px-5 py-3 text-right">기본급/시급</th>
+              <th class="px-5 py-3 text-left">연락처</th>
+              <th class="px-5 py-3 text-left">입사일</th>
+              <th class="px-5 py-3"></th>
+            </tr></thead>
+            <tbody>${emps.map(e => `
+              <tr class="border-t border-slate-100 hover:bg-slate-50">
+                <td class="px-5 py-3 font-medium">${e.name}</td>
+                <td class="px-5 py-3 text-slate-500">${e.position || '-'}</td>
+                <td class="px-5 py-3"><span class="px-2 py-0.5 rounded-full text-xs ${e.payType === 'monthly' ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'}">${e.payType === 'monthly' ? '월급' : '시급'}</span></td>
+                <td class="px-5 py-3 text-right">${won(e.basePay)}</td>
+                <td class="px-5 py-3 text-slate-500">${e.phone || '-'}</td>
+                <td class="px-5 py-3 text-slate-500">${e.startDate || '-'}</td>
+                <td class="px-5 py-3 text-right">
+                  <button onclick="modalEditEmployee('${e.id}')" class="text-blue-600 text-xs hover:underline mr-2">수정</button>
+                  <button onclick="deleteEmployee('${e.id}')" class="text-red-500 text-xs hover:underline">삭제</button>
+                </td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`
+    }
+  </div>`;
+}
+
+function empForm(e = {}) {
+  return `
+  <div class="space-y-3">
+    <div><label class="text-xs text-slate-500 block mb-1">이름 *</label>
+      <input id="fName" type="text" value="${e.name||''}" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"></div>
+    <div><label class="text-xs text-slate-500 block mb-1">직책</label>
+      <input id="fPos" type="text" value="${e.position||''}" placeholder="홀직원, 주방 등" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"></div>
+    <div><label class="text-xs text-slate-500 block mb-1">급여 유형 *</label>
+      <select id="fPayType" onchange="document.getElementById('fPayLabel').textContent=this.value==='monthly'?'월급 *':'시급 *'" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+        <option value="hourly" ${e.payType!=='monthly'?'selected':''}>시급</option>
+        <option value="monthly" ${e.payType==='monthly'?'selected':''}>월급</option>
+      </select></div>
+    <div><label id="fPayLabel" class="text-xs text-slate-500 block mb-1">${e.payType==='monthly'?'월급 *':'시급 *'}</label>
+      <input id="fPay" type="number" value="${e.basePay||''}" placeholder="0" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"></div>
+    <div><label class="text-xs text-slate-500 block mb-1">연락처</label>
+      <input id="fPhone" type="tel" value="${e.phone||''}" placeholder="010-0000-0000" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"></div>
+    <div><label class="text-xs text-slate-500 block mb-1">입사일</label>
+      <input id="fStart" type="date" value="${e.startDate||''}" class="w-full border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500"></div>
+  </div>`;
+}
+
+function readEmpForm() {
+  const name = document.getElementById('fName').value.trim();
+  const basePay = parseInt(document.getElementById('fPay').value);
+  if (!name) { alert('이름을 입력하세요'); return null; }
+  if (!basePay || basePay <= 0) { alert('급여를 입력하세요'); return null; }
+  return { name, position: document.getElementById('fPos').value.trim(), payType: document.getElementById('fPayType').value, basePay, phone: document.getElementById('fPhone').value.trim(), startDate: document.getElementById('fStart').value };
+}
+
+function modalAddEmployee() {
+  showModal(`<h3 class="text-base font-bold mb-4">직원 추가</h3>${empForm()}
+    <div class="flex gap-3 mt-5">
+      <button onclick="closeModal()" class="flex-1 border border-slate-200 rounded-lg py-2 text-sm hover:bg-slate-50">취소</button>
+      <button onclick="addEmployee()" class="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm hover:bg-blue-700">추가</button>
+    </div>`);
+}
+
+function addEmployee() {
+  const d = readEmpForm(); if (!d) return;
+  S.data.employees.push({ id: uid(), ...d, active: true });
+  save(); closeModal(); render();
+}
+
+function modalEditEmployee(id) {
+  const e = S.data.employees.find(x => x.id === id); if (!e) return;
+  showModal(`<h3 class="text-base font-bold mb-4">직원 수정</h3>${empForm(e)}
+    <div class="flex gap-3 mt-5">
+      <button onclick="closeModal()" class="flex-1 border border-slate-200 rounded-lg py-2 text-sm hover:bg-slate-50">취소</button>
+      <button onclick="editEmployee('${id}')" class="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm hover:bg-blue-700">저장</button>
+    </div>`);
+}
+
+function editEmployee(id) {
+  const d = readEmpForm(); if (!d) return;
+  const e = S.data.employees.find(x => x.id === id); if (!e) return;
+  Object.assign(e, d); save(); closeModal(); render();
+}
+
+function deleteEmployee(id) {
+  if (!confirm('직원을 삭제하시겠습니까?')) return;
+  const e = S.data.employees.find(x => x.id === id);
+  if (e) e.active = false;
+  save(); render();
+}
+
+// ─── 근태 관리 ────────────────────────────────────────────
+function pageAttendance() {
+  const emps = S.data.employees.filter(e => e.active !== false);
+  const today = new Date().toISOString().split('T')[0];
+
+  return `
+  <div>
+    <div class="flex justify-between items-center mb-6">
+      <h2 class="text-2xl font-bold text-slate-800">근태 관리</h2>
+      <input type="date" id="attDate" value="${today}" class="border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+    </div>
+    ${emps.length === 0
+      ? `<div class="bg-white rounded-2xl p-12 shadow-sm text-center text-slate-400">
+          <p>먼저 직원을 등록해주세요</p>
+          <button onclick="navigate('employees')" class="mt-3 text-blue-600 text-sm hover:underline">직원 등록하기</button>
+        </div>`
+      : `<div class="bg-white rounded-2xl shadow-sm overflow-hidden">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 text-xs text-slate-400"><tr>
+              <th class="px-5 py-3 text-left">직원</th>
+              <th class="px-5 py-3 text-center">출근</th>
+              <th class="px-5 py-3 text-center">퇴근</th>
+              <th class="px-5 py-3 text-center">근무시간</th>
+              <th class="px-5 py-3 text-center">연장</th>
+              <th class="px-5 py-3 text-center">메모</th>
+              <th class="px-5 py-3 text-center"></th>
+            </tr></thead>
+            <tbody id="attBody">
+              ${emps.map(e => attRow(e, today)).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-3 flex justify-end no-print">
+          <button onclick="saveAllAtt()" class="bg-slate-800 text-white px-5 py-2 rounded-xl text-sm hover:bg-slate-700">전체 저장</button>
+        </div>`
+    }
+  </div>`;
+}
+
+function attRow(e, date) {
+  const rec = S.data.attendance.find(a => a.employeeId === e.id && a.date === date) || {};
+  return `
+  <tr class="border-t border-slate-100" id="row_${e.id}">
+    <td class="px-5 py-3 font-medium">${e.name}<br><span class="text-xs text-slate-400">${e.position||''}</span></td>
+    <td class="px-5 py-3 text-center"><input type="time" id="s_${e.id}" value="${rec.startTime||''}" onchange="recalc('${e.id}')" class="border rounded px-2 py-1 text-xs w-24"></td>
+    <td class="px-5 py-3 text-center"><input type="time" id="en_${e.id}" value="${rec.endTime||''}" onchange="recalc('${e.id}')" class="border rounded px-2 py-1 text-xs w-24"></td>
+    <td class="px-5 py-3 text-center font-medium" id="h_${e.id}">${rec.hours ? rec.hours.toFixed(1)+'h' : '-'}</td>
+    <td class="px-5 py-3 text-center text-orange-500" id="ot_${e.id}">${rec.overtime > 0 ? rec.overtime.toFixed(1)+'h' : '-'}</td>
+    <td class="px-5 py-3 text-center"><input type="text" id="nt_${e.id}" value="${rec.note||''}" placeholder="메모" class="border rounded px-2 py-1 text-xs w-20"></td>
+    <td class="px-5 py-3 text-center"><button onclick="saveOneAtt('${e.id}')" class="bg-blue-600 text-white px-3 py-1 rounded text-xs hover:bg-blue-700">저장</button></td>
+  </tr>`;
+}
+
+function getDate() { return document.getElementById('attDate')?.value || new Date().toISOString().split('T')[0]; }
+
+function recalc(id) {
+  const s = document.getElementById(`s_${id}`)?.value;
+  const en = document.getElementById(`en_${id}`)?.value;
+  if (!s || !en) return;
+  const [sh,sm] = s.split(':').map(Number);
+  const [eh,em] = en.split(':').map(Number);
+  let h = (eh*60+em - sh*60-sm) / 60;
+  if (h < 0) h += 24;
+  const ot = Math.max(0, h - 8);
+  document.getElementById(`h_${id}`).textContent = h.toFixed(1) + 'h';
+  document.getElementById(`ot_${id}`).textContent = ot > 0 ? ot.toFixed(1) + 'h' : '-';
+}
+
+function saveOneAtt(id) {
+  const date = getDate();
+  const startTime = document.getElementById(`s_${id}`)?.value;
+  const endTime = document.getElementById(`en_${id}`)?.value;
+  const note = document.getElementById(`nt_${id}`)?.value || '';
+  if (!startTime || !endTime) { alert('출퇴근 시간을 입력하세요'); return; }
+  const [sh,sm] = startTime.split(':').map(Number);
+  const [eh,em] = endTime.split(':').map(Number);
+  let hours = (eh*60+em - sh*60-sm) / 60;
+  if (hours < 0) hours += 24;
+  const overtime = Math.max(0, hours - 8);
+  const idx = S.data.attendance.findIndex(a => a.employeeId === id && a.date === date);
+  const rec = { id: uid(), employeeId: id, date, startTime, endTime, hours, overtime, note };
+  if (idx >= 0) S.data.attendance[idx] = rec; else S.data.attendance.push(rec);
+  save();
+  const row = document.getElementById(`row_${id}`);
+  row.classList.add('bg-green-50'); setTimeout(() => row.classList.remove('bg-green-50'), 800);
+}
+
+function saveAllAtt() {
+  S.data.employees.filter(e => e.active !== false).forEach(e => {
+    const s = document.getElementById(`s_${e.id}`)?.value;
+    const en = document.getElementById(`en_${e.id}`)?.value;
+    if (s && en) saveOneAtt(e.id);
+  });
+}
+
+// ─── 급여 계산 ────────────────────────────────────────────
+function calcPayroll(year, month) {
+  const prefix = `${year}-${String(month).padStart(2,'0')}`;
+  return S.data.employees.filter(e => e.active !== false).map(e => {
+    const recs = S.data.attendance.filter(a => a.employeeId === e.id && a.date.startsWith(prefix));
+    const totalHours = recs.reduce((s,r) => s + (r.hours||0), 0);
+    const otHours = recs.reduce((s,r) => s + (r.overtime||0), 0);
+    let basePay, otPay;
+    if (e.payType === 'monthly') {
+      basePay = e.basePay;
+      otPay = Math.round((e.basePay / 209) * 1.5 * otHours);
+    } else {
+      basePay = Math.round(e.basePay * (totalHours - otHours));
+      otPay = Math.round(e.basePay * 1.5 * otHours);
+    }
+    return { empId: e.id, name: e.name, position: e.position||'', payType: e.payType, basePay: e.basePay, workDays: recs.length, totalHours: Math.round(totalHours*10)/10, otHours: Math.round(otHours*10)/10, calcBase: basePay, otPay, netPay: basePay + otPay };
+  });
+}
+
+function pagePayroll() {
+  const pay = calcPayroll(S.year, S.month);
+  const total = pay.reduce((s,p) => s + p.netPay, 0);
+  const years = [2024,2025,2026,2027];
+  const months = Array.from({length:12},(_,i)=>i+1);
+
+  return `
+  <div>
+    <div class="flex justify-between items-center mb-6">
+      <h2 class="text-2xl font-bold text-slate-800">급여 계산</h2>
+      <div class="flex gap-2 items-center no-print">
+        <select onchange="S.year=+this.value;render()" class="border rounded-lg px-3 py-2 text-sm">
+          ${years.map(y=>`<option value="${y}" ${y===S.year?'selected':''}>${y}년</option>`).join('')}
+        </select>
+        <select onchange="S.month=+this.value;render()" class="border rounded-lg px-3 py-2 text-sm">
+          ${months.map(m=>`<option value="${m}" ${m===S.month?'selected':''}>${m}월</option>`).join('')}
+        </select>
+        <button onclick="window.print()" class="border border-slate-300 rounded-lg px-4 py-2 text-sm hover:bg-slate-50">🖨️ 출력</button>
+      </div>
+    </div>
+
+    ${pay.length === 0
+      ? `<div class="bg-white rounded-2xl p-12 shadow-sm text-center text-slate-400">등록된 직원이 없습니다</div>`
+      : `<div class="bg-white rounded-2xl shadow-sm overflow-hidden mb-6">
+          <div class="px-6 py-3 bg-slate-800 text-white text-sm font-medium">
+            ${S.data.storeName} · ${S.year}년 ${S.month}월 급여명세서
+          </div>
+          <table class="w-full text-sm">
+            <thead class="bg-slate-50 text-xs text-slate-400"><tr>
+              <th class="px-5 py-3 text-left">이름</th>
+              <th class="px-5 py-3 text-left">구분</th>
+              <th class="px-5 py-3 text-right">근무일</th>
+              <th class="px-5 py-3 text-right">총 시간</th>
+              <th class="px-5 py-3 text-right">연장</th>
+              <th class="px-5 py-3 text-right">기본급</th>
+              <th class="px-5 py-3 text-right">연장수당</th>
+              <th class="px-5 py-3 text-right font-bold text-slate-600">지급액</th>
+            </tr></thead>
+            <tbody>
+              ${pay.map(p=>`
+                <tr class="border-t border-slate-100 hover:bg-slate-50">
+                  <td class="px-5 py-3 font-medium">${p.name}</td>
+                  <td class="px-5 py-3"><span class="px-2 py-0.5 rounded-full text-xs ${p.payType==='monthly'?'bg-blue-100 text-blue-700':'bg-green-100 text-green-700'}">${p.payType==='monthly'?'월급':'시급'}</span></td>
+                  <td class="px-5 py-3 text-right">${p.workDays}일</td>
+                  <td class="px-5 py-3 text-right">${p.totalHours}h</td>
+                  <td class="px-5 py-3 text-right text-orange-500">${p.otHours>0?p.otHours+'h':'-'}</td>
+                  <td class="px-5 py-3 text-right">${won(p.calcBase)}</td>
+                  <td class="px-5 py-3 text-right text-orange-600">${p.otPay>0?won(p.otPay):'-'}</td>
+                  <td class="px-5 py-3 text-right font-bold text-blue-700">${won(p.netPay)}</td>
+                </tr>`).join('')}
+            </tbody>
+            <tfoot class="border-t-2 border-slate-200 bg-slate-50">
+              <tr><td colspan="7" class="px-5 py-3 text-right font-bold">합 계</td>
+              <td class="px-5 py-3 text-right font-bold text-blue-700 text-base">${won(total)}</td></tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          ${pay.map(p=>`
+            <div class="bg-white rounded-xl p-5 shadow-sm">
+              <div class="flex justify-between items-start mb-3">
+                <div><div class="font-bold">${p.name}</div><div class="text-xs text-slate-400">${p.position}</div></div>
+                <span class="text-xs px-2 py-0.5 rounded-full ${p.payType==='monthly'?'bg-blue-100 text-blue-700':'bg-green-100 text-green-700'}">${p.payType==='monthly'?'월급':'시급 '+p.basePay.toLocaleString()+'원'}</span>
+              </div>
+              <div class="space-y-1 text-xs text-slate-500 mb-3">
+                <div class="flex justify-between"><span>근무일수</span><span>${p.workDays}일</span></div>
+                <div class="flex justify-between"><span>총 근무시간</span><span>${p.totalHours}h</span></div>
+                <div class="flex justify-between"><span>연장근무</span><span class="text-orange-500">${p.otHours}h</span></div>
+                <div class="flex justify-between"><span>기본급</span><span>${won(p.calcBase)}</span></div>
+                ${p.otPay>0?`<div class="flex justify-between"><span>연장수당</span><span class="text-orange-600">${won(p.otPay)}</span></div>`:''}
+              </div>
+              <div class="border-t pt-2 flex justify-between font-bold text-blue-700 text-sm">
+                <span>지급액</span><span>${won(p.netPay)}</span>
+              </div>
+            </div>`).join('')}
+        </div>`
+    }
+  </div>`;
+}
+
+// ─── 원가 계산 ────────────────────────────────────────────
+function pageCost() {
+  const menus = S.data.menuItems || [];
+  return `
+  <div>
+    <div class="flex justify-between items-center mb-6">
+      <h2 class="text-2xl font-bold text-slate-800">원가 계산</h2>
+      <button onclick="modalAddMenu()" class="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm font-medium hover:bg-blue-700">+ 메뉴 추가</button>
+    </div>
+    ${menus.length === 0
+      ? `<div class="bg-white rounded-2xl p-12 shadow-sm text-center text-slate-400">
+          <div class="text-4xl mb-3">🍖</div><p>등록된 메뉴가 없습니다</p>
+          <button onclick="modalAddMenu()" class="mt-3 text-blue-600 text-sm hover:underline">메뉴 추가하기</button>
+        </div>`
+      : `<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          ${menus.map(m => {
+            const cost = m.ingredients.reduce((s,i) => s + i.amount * i.unitPrice / 1000, 0);
+            const rate = m.salePrice > 0 ? cost / m.salePrice * 100 : 0;
+            const rateColor = rate > 40 ? 'text-red-500' : rate > 30 ? 'text-orange-500' : 'text-green-600';
+            return `
+            <div class="bg-white rounded-2xl p-5 shadow-sm">
+              <div class="flex justify-between items-start mb-3">
+                <h3 class="font-bold">${m.name}</h3>
+                <div>
+                  <button onclick="modalEditMenu('${m.id}')" class="text-blue-600 text-xs hover:underline mr-2">수정</button>
+                  <button onclick="deleteMenu('${m.id}')" class="text-red-500 text-xs hover:underline">삭제</button>
+                </div>
+              </div>
+              <div class="space-y-1 text-xs text-slate-500 mb-3">
+                ${m.ingredients.map(i => `<div class="flex justify-between"><span>${i.name} ${i.amount}g</span><span>${Math.round(i.amount*i.unitPrice/1000).toLocaleString()}원</span></div>`).join('')}
+              </div>
+              <div class="border-t pt-2 space-y-1 text-xs">
+                <div class="flex justify-between text-slate-500"><span>총 원가</span><span>${Math.round(cost).toLocaleString()}원</span></div>
+                <div class="flex justify-between text-slate-500"><span>판매가</span><span>${m.salePrice.toLocaleString()}원</span></div>
+                <div class="flex justify-between font-bold text-sm"><span>원가율</span><span class="${rateColor}">${rate.toFixed(1)}%</span></div>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>`
+    }
+  </div>`;
+}
+
+let _ingN = 0;
+function ingRow(i=0, v={}) {
+  return `<div class="flex gap-2 mb-1" id="ing${i}">
+    <input type="text" id="iN${i}" value="${v.name||''}" placeholder="재료명" class="flex-1 border rounded px-2 py-1 text-xs">
+    <input type="number" id="iA${i}" value="${v.amount||''}" placeholder="사용량(g)" class="w-20 border rounded px-2 py-1 text-xs">
+    <input type="number" id="iP${i}" value="${v.unitPrice||''}" placeholder="단가(원/kg)" class="w-24 border rounded px-2 py-1 text-xs">
+  </div>`;
+}
+
+function menuForm(m={}) {
+  _ingN = m.ingredients?.length || 1;
+  return `
+  <div class="space-y-3">
+    <div><label class="text-xs text-slate-500 block mb-1">메뉴명 *</label>
+      <input id="mName" type="text" value="${m.name||''}" placeholder="예: 한우갈비 1인분" class="w-full border rounded-lg px-3 py-2 text-sm"></div>
+    <div><label class="text-xs text-slate-500 block mb-1">판매가 (원) *</label>
+      <input id="mPrice" type="number" value="${m.salePrice||''}" placeholder="0" class="w-full border rounded-lg px-3 py-2 text-sm"></div>
+    <div>
+      <label class="text-xs text-slate-500 block mb-1">식재료 (원/kg 기준으로 입력)</label>
+      <div id="ingList">${(m.ingredients||[{}]).map((v,i)=>ingRow(i,v)).join('')}</div>
+      <button onclick="_ingN++;document.getElementById('ingList').insertAdjacentHTML('beforeend',ingRow(_ingN-1))" class="text-blue-600 text-xs hover:underline mt-1">+ 재료 추가</button>
+    </div>
+  </div>`;
+}
+
+function readMenuForm() {
+  const name = document.getElementById('mName').value.trim();
+  const salePrice = parseInt(document.getElementById('mPrice').value);
+  if (!name) { alert('메뉴명을 입력하세요'); return null; }
+  if (!salePrice) { alert('판매가를 입력하세요'); return null; }
+  const ingredients = [];
+  for (let i = 0; i < _ingN; i++) {
+    const n = document.getElementById(`iN${i}`)?.value.trim();
+    const a = parseFloat(document.getElementById(`iA${i}`)?.value);
+    const p = parseFloat(document.getElementById(`iP${i}`)?.value);
+    if (n && a && p) ingredients.push({ name: n, amount: a, unitPrice: p });
+  }
+  return { name, salePrice, ingredients };
+}
+
+function modalAddMenu() {
+  showModal(`<h3 class="text-base font-bold mb-4">메뉴 원가 등록</h3>${menuForm()}
+    <div class="flex gap-3 mt-5">
+      <button onclick="closeModal()" class="flex-1 border border-slate-200 rounded-lg py-2 text-sm hover:bg-slate-50">취소</button>
+      <button onclick="addMenu()" class="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm hover:bg-blue-700">등록</button>
+    </div>`);
+}
+
+function addMenu() {
+  const d = readMenuForm(); if (!d) return;
+  if (!S.data.menuItems) S.data.menuItems = [];
+  S.data.menuItems.push({ id: uid(), ...d });
+  save(); closeModal(); render();
+}
+
+function modalEditMenu(id) {
+  const m = S.data.menuItems.find(x => x.id === id); if (!m) return;
+  showModal(`<h3 class="text-base font-bold mb-4">메뉴 수정</h3>${menuForm(m)}
+    <div class="flex gap-3 mt-5">
+      <button onclick="closeModal()" class="flex-1 border border-slate-200 rounded-lg py-2 text-sm hover:bg-slate-50">취소</button>
+      <button onclick="editMenu('${id}')" class="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm hover:bg-blue-700">저장</button>
+    </div>`);
+}
+
+function editMenu(id) {
+  const d = readMenuForm(); if (!d) return;
+  const m = S.data.menuItems.find(x => x.id === id); if (!m) return;
+  Object.assign(m, d); save(); closeModal(); render();
+}
+
+function deleteMenu(id) {
+  if (!confirm('메뉴를 삭제하시겠습니까?')) return;
+  S.data.menuItems = S.data.menuItems.filter(x => x.id !== id);
+  save(); render();
+}
+
+// ─── 설정 ─────────────────────────────────────────────────
+function pageSettings() {
+  return `
+  <div>
+    <h2 class="text-2xl font-bold text-slate-800 mb-6">설정</h2>
+    <div class="space-y-4">
+      <div class="bg-white rounded-2xl p-6 shadow-sm">
+        <h3 class="font-bold mb-3">매장 정보</h3>
+        <div class="flex gap-3">
+          <input id="sName" type="text" value="${S.data.storeName}" class="flex-1 border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500">
+          <button onclick="const n=document.getElementById('sName').value.trim();if(!n){alert('입력하세요');return;}S.data.storeName=n;save();render();alert('저장됨');" class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-700">저장</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-6 shadow-sm">
+        <h3 class="font-bold mb-1">데이터 백업</h3>
+        <p class="text-xs text-slate-400 mb-4">데이터는 이 브라우저에만 저장됩니다. 주기적으로 내보내기로 백업해두세요.</p>
+        <div class="flex gap-3">
+          <button onclick="exportData()" class="border border-slate-200 rounded-lg px-4 py-2 text-sm hover:bg-slate-50">📥 내보내기 (JSON)</button>
+          <button onclick="document.getElementById('importFile').click()" class="border border-slate-200 rounded-lg px-4 py-2 text-sm hover:bg-slate-50">📤 가져오기</button>
+        </div>
+        <input type="file" id="importFile" accept=".json" class="hidden" onchange="importData(event)">
+      </div>
+
+      <div class="bg-white rounded-2xl p-6 shadow-sm border border-red-100">
+        <h3 class="font-bold text-red-600 mb-1">데이터 초기화</h3>
+        <p class="text-xs text-slate-400 mb-4">모든 데이터가 삭제됩니다. 되돌릴 수 없습니다.</p>
+        <button onclick="resetAll()" class="bg-red-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-red-700">전체 초기화</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(S.data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${S.data.storeName}_${new Date().toISOString().split('T')[0]}.json`;
+  a.click();
+}
+
+function importData(e) {
+  const file = e.target.files[0]; if (!file) return;
+  const r = new FileReader();
+  r.onload = ev => {
+    try {
+      const d = JSON.parse(ev.target.result);
+      if (confirm('기존 데이터를 덮어쓰시겠습니까?')) { S.data = d; save(); render(); alert('가져오기 완료'); }
+    } catch { alert('올바른 파일이 아닙니다'); }
+  };
+  r.readAsText(file);
+}
+
+function resetAll() {
+  if (!confirm('모든 데이터를 삭제하시겠습니까?')) return;
+  if (!confirm('정말요? 되돌릴 수 없습니다.')) return;
+  localStorage.removeItem('hamfnc_v1');
+  S.data = DB.empty(); render();
+}
+
+// ─── 모달 ─────────────────────────────────────────────────
+function showModal(html) {
+  document.getElementById('modalContent').innerHTML = html;
+  document.getElementById('modal').classList.remove('hidden');
+}
+function closeModal() { document.getElementById('modal').classList.add('hidden'); }
+document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+
+// ─── 시작 ─────────────────────────────────────────────────
+navigate('dashboard');
+</script>
+</body>
+</html>
