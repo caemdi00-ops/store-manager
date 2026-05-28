@@ -9,16 +9,19 @@
   <style>
     * { font-family: 'Noto Sans KR', sans-serif; }
     .nav-btn.active { background: rgba(255,255,255,0.15); }
+    .tab-btn.active { color: #3b82f6; }
+    .tab-btn.active span { background: #3b82f6; color: white; }
+    .scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     @media print {
-      #sidebar, .no-print { display: none !important; }
-      #mainContent { margin-left: 0 !important; }
+      #sidebar, #bottomNav, .no-print { display: none !important; }
+      #mainContent { margin-left: 0 !important; padding-bottom: 0 !important; }
     }
   </style>
 </head>
-<body class="bg-gray-100 min-h-screen flex">
+<body class="bg-gray-100 min-h-screen">
 
-  <!-- Sidebar -->
-  <div class="w-60 bg-slate-800 text-white min-h-screen flex flex-col fixed top-0 left-0 z-10" id="sidebar">
+  <!-- 데스크탑 사이드바 -->
+  <div class="hidden md:flex w-60 bg-slate-800 text-white min-h-screen flex-col fixed top-0 left-0 z-10" id="sidebar">
     <div class="p-5 border-b border-slate-700">
       <div class="text-xs text-slate-400 mb-1">더함F&C</div>
       <div class="font-bold text-lg leading-tight" id="storeNameDisplay">매장명 설정 필요</div>
@@ -35,8 +38,43 @@
     </div>
   </div>
 
+  <!-- 모바일 상단 헤더 -->
+  <div class="md:hidden fixed top-0 left-0 right-0 z-10 bg-slate-800 text-white px-4 py-3 flex items-center justify-between">
+    <div>
+      <div class="text-xs text-slate-400">더함F&C</div>
+      <div class="font-bold text-sm" id="storeNameDisplayMobile">매장명 설정 필요</div>
+    </div>
+    <button onclick="navigate('settings')" class="text-slate-400 text-xl">⚙️</button>
+  </div>
+
   <!-- Main -->
-  <div class="ml-60 flex-1 p-8 min-h-screen" id="mainContent"></div>
+  <div class="md:ml-60 pt-4 md:pt-0 pb-20 md:pb-0 px-4 md:px-8 py-4 md:py-8 mt-14 md:mt-0 min-h-screen" id="mainContent"></div>
+
+  <!-- 모바일 하단 탭 -->
+  <div class="md:hidden fixed bottom-0 left-0 right-0 z-10 bg-white border-t border-slate-200" id="bottomNav">
+    <div class="flex">
+      <button data-page="dashboard" onclick="navigate('dashboard')" class="tab-btn flex-1 flex flex-col items-center py-2 text-slate-400">
+        <span class="text-lg w-8 h-8 flex items-center justify-center rounded-xl">📊</span>
+        <span class="text-xs mt-0.5">대시보드</span>
+      </button>
+      <button data-page="employees" onclick="navigate('employees')" class="tab-btn flex-1 flex flex-col items-center py-2 text-slate-400">
+        <span class="text-lg w-8 h-8 flex items-center justify-center rounded-xl">👥</span>
+        <span class="text-xs mt-0.5">직원</span>
+      </button>
+      <button data-page="attendance" onclick="navigate('attendance')" class="tab-btn flex-1 flex flex-col items-center py-2 text-slate-400">
+        <span class="text-lg w-8 h-8 flex items-center justify-center rounded-xl">📅</span>
+        <span class="text-xs mt-0.5">근태</span>
+      </button>
+      <button data-page="payroll" onclick="navigate('payroll')" class="tab-btn flex-1 flex flex-col items-center py-2 text-slate-400">
+        <span class="text-lg w-8 h-8 flex items-center justify-center rounded-xl">💰</span>
+        <span class="text-xs mt-0.5">급여</span>
+      </button>
+      <button data-page="cost" onclick="navigate('cost')" class="tab-btn flex-1 flex flex-col items-center py-2 text-slate-400">
+        <span class="text-lg w-8 h-8 flex items-center justify-center rounded-xl">🍖</span>
+        <span class="text-xs mt-0.5">원가</span>
+      </button>
+    </div>
+  </div>
 
   <!-- Modal -->
   <div id="modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
@@ -64,12 +102,14 @@ function won(n) { return Math.round(n).toLocaleString() + '원'; }
 function navigate(page) {
   S.page = page;
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.page === page));
   render();
 }
 
 function render() {
   const el = document.getElementById('storeNameDisplay');
-  if (S.data.storeName) el.textContent = S.data.storeName;
+  const elM = document.getElementById('storeNameDisplayMobile');
+  if (S.data.storeName) { el.textContent = S.data.storeName; if (elM) elM.textContent = S.data.storeName; }
 
   const main = document.getElementById('mainContent');
   if (!S.data.storeName) { main.innerHTML = pageSetup(); return; }
