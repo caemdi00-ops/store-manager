@@ -149,8 +149,45 @@ const App = (() => {
   }
 
   // ─── 처음 연결 ───────────────────────────────────────
+  // 연결 링크: 앱주소#u=<웹 앱 주소>. 비밀번호는 링크에 넣지 않는다.
+  const EXEC_RE = /^https:\/\/script\.google\.com\/.+\/exec$/;
+  let linkUrl = '';
+
+  function readLinkUrl() {
+    const m = /^#u=(.+)$/.exec(location.hash);
+    if (!m) return;
+    let u = '';
+    try { u = decodeURIComponent(m[1]).trim(); } catch { u = ''; }
+    if (EXEC_RE.test(u)) linkUrl = u;
+    else clearLinkHash();
+  }
+
+  // 연결에 성공할 때까지 #u= 를 남겨 둔다 (아이폰은 이 상태로 홈 화면에 추가해야 앱에서도 주소가 채워짐)
+  function clearLinkHash() {
+    linkUrl = '';
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  function connectLink() {
+    const conn = Api.getConn();
+    return conn ? `${location.origin}${location.pathname}#u=${encodeURIComponent(conn.url)}` : '';
+  }
+
+  async function copyConnectLink() {
+    const link = connectLink();
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      toast('연결 링크를 복사했습니다. 카톡 등에 붙여넣어 보내세요. 비밀번호는 따로 알려주세요.');
+    } catch {
+      prompt('아래 링크를 길게 눌러 복사하세요.', link);
+    }
+  }
+
   function setupPage(err = '') {
-    const c = Api.getConn() || { url: '', key: '' };
+    const saved = Api.getConn() || { url: '', key: '' };
+    const c = linkUrl ? { url: linkUrl, key: '' } : saved;
+    const fromLink = !!linkUrl;
     $('mainContent').innerHTML = `
       <div class="max-w-md mx-auto mt-6 md:mt-16">
         ${card(`<div class="p-7">
@@ -158,9 +195,10 @@ const App = (() => {
           <h1 class="text-2xl font-black">구글 시트 연결</h1>
           <p class="text-sm text-stone-500 mt-1 mb-6">모든 기기가 같은 구글 시트를 보도록 연결합니다. 주소와 비밀번호는 설치 안내서에 있습니다.</p>
           ${err ? `<div class="mb-4 text-sm bg-red-50 text-red-700 rounded-xl px-4 py-3">${esc(err)}</div>` : ''}
+          ${fromLink ? '<div class="mb-4 text-sm bg-green-50 text-green-800 rounded-xl px-4 py-3">연결 링크로 열었습니다. 주소는 채워져 있으니 <b>비밀번호만</b> 넣고 연결하기를 누르세요.</div>' : ''}
           <div class="space-y-4">
             ${field('웹 앱 주소 (https://script.google.com/…/exec)', `<input id="cUrl" class="${inputCls}" value="${esc(c.url)}" placeholder="https://script.google.com/macros/s/…/exec">`)}
-            ${field('비밀번호', `<input id="cKey" type="password" class="${inputCls}" value="${esc(c.key)}">`)}
+            ${field('비밀번호', `<input id="cKey" type="password" class="${inputCls}" value="${esc(c.key)}" ${fromLink ? 'autofocus' : ''}>`)}
             <button onclick="App.connect()" class="btn w-full bg-meat-600 hover:bg-meat-700 text-white rounded-xl py-3 font-bold">연결하기</button>
           </div></div>`)}
       </div>`;
@@ -168,11 +206,12 @@ const App = (() => {
 
   async function connect() {
     const url = val('cUrl'), key = val('cKey');
-    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) { toast('주소는 https://script.google.com/ 으로 시작하고 /exec 로 끝나야 합니다.', 'err'); return; }
+    if (!EXEC_RE.test(url)) { toast('주소는 https://script.google.com/ 으로 시작하고 /exec 로 끝나야 합니다.', 'err'); return; }
     if (!key) { toast('비밀번호를 입력해 주세요.', 'err'); return; }
     const base = await run('연결 확인 중…', () => Api.call('loadBase', {}, { url, key }));
     if (base === FAIL) return;
     Api.setConn(url, key);
+    clearLinkHash();
     S.base = base;
     toast('연결되었습니다.');
     go('home');
@@ -180,7 +219,11 @@ const App = (() => {
 
   async function start() {
     buildNav();
-    if (!Api.getConn()) { setupPage(); return; }
+    readLinkUrl();
+    const conn = Api.getConn();
+    // 연결 안 된 기기, 또는 다른 시트로 가는 링크를 연 기기 → 연결 화면
+    if (!conn || (linkUrl && linkUrl !== conn.url)) { setupPage(); return; }
+    clearLinkHash();
     try {
       $('busyText').textContent = '불러오는 중…';
       $('busy').classList.remove('hidden');
@@ -478,6 +521,11 @@ const App = (() => {
           <button onclick="App.saveSettings()" class="btn bg-meat-600 hover:bg-meat-700 text-white px-5 py-2.5 rounded-xl text-sm font-bold">저장</button></div>`)}
         ${card(`<div class="p-6"><h2 class="font-bold mb-1">구글 시트</h2>
           <p class="text-xs text-stone-500 mb-4 break-all">연결된 주소: ${esc(conn.url || '')}</p>
+          <div class="mb-4 rounded-xl bg-stone-50 border border-stone-200 p-4">
+            <div class="text-sm font-bold mb-1">다른 기기·점장님 연결하기</div>
+            <p class="text-xs text-stone-500 mb-3">링크를 보내면 받는 사람은 주소를 적을 필요 없이 <b>비밀번호만</b> 넣으면 됩니다. 비밀번호는 링크에 들어가지 않으니 따로 알려주세요.</p>
+            <button onclick="App.copyConnectLink()" class="btn px-4 py-2.5 rounded-xl bg-meat-600 hover:bg-meat-700 text-white text-sm font-bold">연결 링크 복사</button>
+          </div>
           <div class="flex flex-wrap gap-2">
             <a href="${esc(S.base.sheet.url)}" target="_blank" rel="noopener" class="btn px-4 py-2.5 rounded-xl border border-stone-300 text-sm">시트 열기</a>
             <button onclick="App.reloadBase()" class="btn px-4 py-2.5 rounded-xl border border-stone-300 text-sm">새로 불러오기</button>
@@ -575,7 +623,7 @@ const App = (() => {
 
   return {
     S, C, FAIL, newId, upsertById, esc, won, hrs, $, val, run, toast, modal, closeModal, modalButtons, field, inputCls, card, pageHead, pages, render,
-    start, go, connect, reloadBase, disconnect, shiftMonth,
+    start, go, connect, reloadBase, disconnect, shiftMonth, copyConnectLink,
     empModal, empSave, empActive, toggleRetired: () => { S.showRetired = !S.showRetired; render(); },
     pickDate, recalc, attSave, attDelete,
     buildSheet, toggleDaily: () => { S.showDaily = !S.showDaily; render(); },
