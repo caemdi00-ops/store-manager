@@ -1,18 +1,13 @@
 {
-  "name": "더함F&C 매장관리",
+  "name": "우진정육상회 매장관리",
   "short_name": "매장관리",
-  "description": "더함F&C 매장 직원·급여·원가 관리",
-  "start_url": "/store-manager/",
+  "description": "우진정육상회 직원 근무·주휴수당·원가 관리",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#1e293b",
-  "theme_color": "#1e293b",
-  "orientation": "portrait",
+  "background_color": "#faf7f4",
+  "theme_color": "#3b1d1a",
   "icons": [
-    {
-      "src": "icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]
 }
